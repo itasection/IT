@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Regulation 2021 Result Management &amp; Analytics Dashboard | ITMEC</title>
+  <link rel="icon" href="p.png" type="image/png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Sora:wght@600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="result-analytics.css?v=20270111" />
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+</head>
+<body>
+  <div class="ra-wrap">
+    <header class="ra-header">
+      <div>
+        <span class="ra-kicker">Administrator Analytics Console · Regulation 2021 · Google Sheets Live</span>
+        <h1>Student Result Management &amp; Analytics Dashboard</h1>
+        <p>Analyse Register No, Name, Mobile, Department, Subject Grades, Results, GPA, CGPA, and Arrear Count — with rankings &amp; Excel exports.</p>
+      </div>
+    </header>
+
+    <!-- API Authentication Bar (Web App URL is permanently wired in api.js; API key is session-only) -->
+    <section class="ra-panel">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
+        <h2 style="margin:0;">1. Admin API Authentication</h2>
+        <span class="ra-source-banner warn" id="raSourceBanner">Initializing...</span>
+      </div>
+      <div class="ra-grid">
+        <div class="ra-field" style="grid-column: span 2;">
+          <label for="raApiKey">Admin API Key (Session Only)</label>
+          <input type="password" id="raApiKey" placeholder="Enter your Admin API key" autocomplete="off" />
+        </div>
+        <div class="ra-field">
+          <button type="button" class="ra-btn primary" id="raSaveApiBtn" style="width:100%;">Connect</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Regulation, Batch & Semester Selection -->
+    <section class="ra-panel">
+      <h2>2. Select Regulation, Batch &amp; Semester</h2>
+      <div class="ra-grid">
+        <div class="ra-field">
+          <label for="raReg">Regulation</label>
+          <select id="raReg"><option value="">Select Regulation</option></select>
+        </div>
+        <div class="ra-field">
+          <label for="raBatch">Batch (Auto from Reg No)</label>
+          <select id="raBatch"><option value="all">All Batches</option></select>
+        </div>
+        <div class="ra-field">
+          <label for="raSem">Semester</label>
+          <select id="raSem"><option value="">Select Semester</option></select>
+        </div>
+        <div class="ra-field">
+          <button type="button" class="ra-btn gold" id="raLoadBtn" style="width:100%;">Load Results</button>
+        </div>
+        <div class="ra-field">
+          <button type="button" class="ra-btn" id="raRefreshBtn" style="width:100%;">Force Refresh Sheet</button>
+        </div>
+      </div>
+    </section>
+
+    <div class="ra-msg" id="raMsg" role="status" aria-live="polite"></div>
+
+    <!-- Summary KPI Cards -->
+    <section class="ra-kpis" aria-label="Summary statistics">
+      <div class="ra-kpi"><small>Total Students</small><strong id="kpiTotal">0</strong></div>
+      <div class="ra-kpi"><small>All Clear (0 Arrears)</small><strong class="sky" id="kpiClear">0</strong></div>
+      <div class="ra-kpi"><small>With Arrears</small><strong id="kpiArrears" style="color:#fca5a5;">0</strong></div>
+      <div class="ra-kpi"><small>Highest CGPA</small><strong id="kpiHighCgpa">—</strong></div>
+      <div class="ra-kpi"><small>Average CGPA</small><strong class="sky" id="kpiAvgCgpa">—</strong></div>
+      <div class="ra-kpi"><small>Average GPA</small><strong class="sky" id="kpiAvgGpa">—</strong></div>
+    </section>
+
+    <!-- 3. 4-Mode Sorting & Filtering Panel -->
+    <section class="ra-panel">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
+        <h2 style="margin:0;">3. Sorting Method</h2>
+        <button type="button" class="ra-btn danger" id="raResetFiltersBtn">Reset All</button>
+      </div>
+
+      <datalist id="raGradeList">
+        <option value="O"></option><option value="A+"></option><option value="A"></option>
+        <option value="B+"></option><option value="B"></option><option value="C"></option>
+        <option value="D"></option><option value="F"></option><option value="U"></option>
+        <option value="UA"></option><option value="RA"></option><option value="AB"></option><option value="WH"></option>
+      </datalist>
+
+      <!-- 4 Ordered Sorting Modes -->
+      <div class="ra-sort-modes" role="tablist" aria-label="Sorting modes">
+        <button type="button" class="ra-mode-btn active" data-sort-mode="subject">
+          <span class="num">1</span>
+          <div>Subject-Wise<small>Pick visible subject &amp; grade</small></div>
+        </button>
+        <button type="button" class="ra-mode-btn" data-sort-mode="overall">
+          <span class="num">2</span>
+          <div>Overall Grade<small>Sort across all subjects</small></div>
+        </button>
+        <button type="button" class="ra-mode-btn" data-sort-mode="gpa">
+          <span class="num">3</span>
+          <div>By GPA<small>Ascending or Descending</small></div>
+        </button>
+        <button type="button" class="ra-mode-btn" data-sort-mode="cgpa">
+          <span class="num">4</span>
+          <div>By CGPA<small>Ascending or Descending</small></div>
+        </button>
+      </div>
+
+      <!-- Mode 1: Subject-Wise (All Subject Names Visible to All) -->
+      <div class="ra-sort-pane active" id="sortPane_subject">
+        <label style="display:block; font-size:0.72rem; font-weight:700; text-transform:uppercase; letter-spacing:0.05em; color:var(--gold-300); margin-bottom:8px;">Subjects (All Subject Names Visible — Click to Select)</label>
+        <div class="ra-subject-chips" id="raSubjectChips">
+          <span style="font-size:0.82rem; color:var(--text-muted);">Load a semester to display all subject names here.</span>
+        </div>
+        <select id="raSubject" style="display:none;"><option value="">All Subjects</option></select>
+        <div class="ra-grid">
+          <div class="ra-field">
+            <label for="raGradeOp">Grade Condition</label>
+            <select id="raGradeOp">
+              <option value="exact">Exact Grade</option>
+              <option value="gte">&gt;= Entered Grade</option>
+              <option value="lte">&lt;= Entered Grade</option>
+              <option value="range">Grade Range</option>
+            </select>
+          </div>
+          <div class="ra-field">
+            <label for="raGrade">Grade (Type Manually)</label>
+            <input type="text" id="raGrade" list="raGradeList" placeholder="Enter grade (comma for multiple)" autocomplete="off" />
+          </div>
+          <div class="ra-field">
+            <label for="raGradeMax">End Grade (Range)</label>
+            <input type="text" id="raGradeMax" list="raGradeList" placeholder="End grade" autocomplete="off" disabled />
+          </div>
+          <div class="ra-field">
+            <label>Order</label>
+            <div class="ra-dir-group">
+              <button type="button" class="ra-dir-btn active" data-sub-dir="desc">Highest → Lowest</button>
+              <button type="button" class="ra-dir-btn" data-sub-dir="asc">Lowest → Highest</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Mode 2: Overall Sorting Using Specific Grade -->
+      <div class="ra-sort-pane" id="sortPane_overall">
+        <div class="ra-grid">
+          <div class="ra-field">
+            <label for="raOverallGrade">Specific Grade (Type Manually)</label>
+            <input type="text" id="raOverallGrade" list="raGradeList" placeholder="Enter grade (comma for multiple)" autocomplete="off" />
+          </div>
+          <div class="ra-field">
+            <label for="raOverallMatch">Match Rule</label>
+            <select id="raOverallMatch">
+              <option value="any">Has at least 1 subject with grade</option>
+              <option value="all">All subjects have this grade</option>
+              <option value="none">No subject has this grade</option>
+            </select>
+          </div>
+          <div class="ra-field">
+            <label>Sort Order</label>
+            <div class="ra-dir-group">
+              <button type="button" class="ra-dir-btn active" data-overall-dir="desc">Most Matches First</button>
+              <button type="button" class="ra-dir-btn" data-overall-dir="asc">Fewest Matches First</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Mode 3: By GPA (Ascending / Descending) -->
+      <div class="ra-sort-pane" id="sortPane_gpa">
+        <div class="ra-grid">
+          <div class="ra-field" style="grid-column: span 2;">
+            <label>GPA Sort Order</label>
+            <div class="ra-dir-group">
+              <button type="button" class="ra-dir-btn active" data-gpa-dir="desc">Descending (High → Low)</button>
+              <button type="button" class="ra-dir-btn" data-gpa-dir="asc">Ascending (Low → High)</button>
+            </div>
+          </div>
+          <div class="ra-field">
+            <label for="raGpaMin">Min GPA (Optional)</label>
+            <input type="number" id="raGpaMin" step="0.01" min="0" max="10" placeholder="Min GPA" />
+          </div>
+          <div class="ra-field">
+            <label for="raGpaMax">Max GPA (Optional)</label>
+            <input type="number" id="raGpaMax" step="0.01" min="0" max="10" placeholder="Max GPA" />
+          </div>
+        </div>
+      </div>
+
+      <!-- Mode 4: By CGPA (Ascending / Descending) -->
+      <div class="ra-sort-pane" id="sortPane_cgpa">
+        <div class="ra-grid">
+          <div class="ra-field" style="grid-column: span 2;">
+            <label>CGPA Sort Order</label>
+            <div class="ra-dir-group">
+              <button type="button" class="ra-dir-btn active" data-cgpa-dir="desc">Descending (High → Low)</button>
+              <button type="button" class="ra-dir-btn" data-cgpa-dir="asc">Ascending (Low → High)</button>
+            </div>
+          </div>
+          <div class="ra-field">
+            <label for="raCgpaMin">Min CGPA (Optional)</label>
+            <input type="number" id="raCgpaMin" step="0.01" min="0" max="10" placeholder="Min CGPA" />
+          </div>
+          <div class="ra-field">
+            <label for="raCgpaMax">Max CGPA (Optional)</label>
+            <input type="number" id="raCgpaMax" step="0.01" min="0" max="10" placeholder="Max CGPA" />
+          </div>
+        </div>
+      </div>
+
+      <!-- Quick Search & Extra Filters -->
+      <div class="ra-grid" style="margin-bottom:8px;">
+        <div class="ra-field">
+          <label for="raSearch">Search (Reg No / Name / Mobile / Dept)</label>
+          <input type="search" id="raSearch" placeholder="Search students" />
+        </div>
+        <div class="ra-field">
+          <label for="raDept">Department</label>
+          <select id="raDept"><option value="all">All Departments</option></select>
+        </div>
+        <div class="ra-field">
+          <label for="raResultStatus">Result Status</label>
+          <select id="raResultStatus">
+            <option value="all">All Results</option>
+            <option value="clear">All Clear (0 Arrears)</option>
+            <option value="arrear">With Arrears (1+)</option>
+          </select>
+        </div>
+        <div class="ra-field">
+          <label for="raArrearOp">Arrear Count</label>
+          <select id="raArrearOp">
+            <option value="all">Any</option>
+            <option value="zero">0 Arrears</option>
+            <option value="has">1+ Arrears</option>
+            <option value="exact">Exact Count</option>
+            <option value="gte">At least (&gt;=)</option>
+            <option value="lte">At most (&lt;=)</option>
+          </select>
+        </div>
+        <div class="ra-field">
+          <label for="raArrearVal">Arrear Value</label>
+          <input type="number" id="raArrearVal" min="0" step="1" placeholder="Count" disabled />
+        </div>
+      </div>
+
+      <details class="ra-extra-details">
+        <summary>▸ Multiple Subject Conditions (AND Logic)</summary>
+        <div style="display:flex; justify-content:flex-end; margin:8px 0;">
+          <button type="button" class="ra-btn" id="raAddCondBtn">+ Add Subject Condition</button>
+        </div>
+        <div id="raMultiConds"></div>
+      </details>
+    </section>
+
+    <!-- View Tabs -->
+    <div class="ra-tabs" role="tablist">
+      <button type="button" class="ra-tab-btn active" data-tab="results">Student Results</button>
+      <button type="button" class="ra-tab-btn" data-tab="subject">Subject Analysis &amp; Toppers</button>
+      <button type="button" class="ra-tab-btn" data-tab="ranking">Rankings (CGPA / GPA)</button>
+      <button type="button" class="ra-tab-btn" data-tab="stats">Result &amp; Arrear Stats</button>
+      <button type="button" class="ra-tab-btn" data-tab="compare">Subject Comparison</button>
+      <button type="button" class="ra-tab-btn" data-tab="export">Excel Exports (10)</button>
+    </div>
+
+    <!-- Tab 1: Student Results -->
+    <section class="ra-panel ra-view active" id="view_results">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:10px;">
+        <h2 style="margin:0;">Student Result Records</h2>
+        <div style="display:flex; align-items:center; gap:8px;">
+          <label for="raPageSize" style="font-size:0.8rem; color:var(--text-muted);">Rows:</label>
+          <select id="raPageSize" style="padding:6px 10px; border-radius:8px; background:#05112a; color:#fff; border:1px solid rgba(56,189,248,0.3);">
+            <option value="25">25</option><option value="50" selected>50</option><option value="100">100</option><option value="0">All</option>
+          </select>
+        </div>
+      </div>
+      <div class="ra-table-wrap" id="raTableWrap"><div class="ra-empty">Select a Semester and click <strong>Load Results</strong>.</div></div>
+      <div class="ra-pagination" id="raPagination"></div>
+    </section>
+
+    <!-- Tab 2: Subject Analysis & Toppers -->
+    <section class="ra-panel ra-view" id="view_subject">
+      <div class="ra-grid" style="margin-bottom:16px;">
+        <div class="ra-field">
+          <label for="raAnalysisSubject">Select Subject to Analyse</label>
+          <select id="raAnalysisSubject"><option value="">Select Subject</option></select>
+        </div>
+      </div>
+      <div id="raSubjectAnalysisOut"><div class="ra-empty">Load results and select a subject to analyse grades and toppers.</div></div>
+    </section>
+
+    <!-- Tab 3: Rankings -->
+    <section class="ra-panel ra-view" id="view_ranking">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
+        <h2 style="margin:0;">Academic Rankings (Tied Ranks Supported)</h2>
+        <div style="display:flex; align-items:center; gap:8px;">
+          <label for="raRankMetric" style="font-size:0.8rem; color:var(--text-muted);">Rank By:</label>
+          <select id="raRankMetric" style="padding:6px 12px; border-radius:8px; background:#05112a; color:#fff; border:1px solid rgba(56,189,248,0.3);">
+            <option value="cgpa" selected>CGPA</option>
+            <option value="gpa">GPA</option>
+          </select>
+        </div>
+      </div>
+      <div class="ra-table-wrap" id="raRankingWrap"><div class="ra-empty">Load results to generate rankings.</div></div>
+    </section>
+
+    <!-- Tab 4: Result & Arrear Stats -->
+    <section class="ra-panel ra-view" id="view_stats">
+      <div id="raStatsOut"><div class="ra-empty">Load results to view result, arrear, GPA, and CGPA statistics.</div></div>
+    </section>
+
+    <!-- Tab 5: Subject Comparison -->
+    <section class="ra-panel ra-view" id="view_compare">
+      <h2>Subject-Wise Performance Comparison</h2>
+      <div id="raCompareOut"><div class="ra-empty">Load results to compare grade distributions across subjects.</div></div>
+    </section>
+
+    <!-- Tab 6: Excel Exports -->
+    <section class="ra-panel ra-view" id="view_export">
+      <h2>Export to Excel (.xlsx via SheetJS)</h2>
+      <div class="ra-export-grid">
+        <button type="button" class="ra-btn gold" data-export="all">1. All Semester Results</button>
+        <button type="button" class="ra-btn primary" data-export="filtered">2. Filtered Records</button>
+        <button type="button" class="ra-btn" data-export="clear">3. All Clear (0 Arrears)</button>
+        <button type="button" class="ra-btn" data-export="arrear">4. Students With Arrears</button>
+        <button type="button" class="ra-btn" data-export="subject">5. Selected Subject Records</button>
+        <button type="button" class="ra-btn" data-export="grade">6. Selected Subject + Grade</button>
+        <button type="button" class="ra-btn" data-export="ranking">7. CGPA / GPA Ranking</button>
+        <button type="button" class="ra-btn" data-export="toppers">8. Subject-Wise Toppers</button>
+        <button type="button" class="ra-btn" data-export="distribution">9. Subject Grade Distribution</button>
+        <button type="button" class="ra-btn" data-export="multi">10. Multi-Subject Filter Results</button>
+      </div>
+    </section>
+  </div>
+
+  <script src="result-analytics-api.js?v=20270111"></script>
+  <script src="result-analytics.js?v=20270111"></script>
+  <script src="sky-stars.js"></script>
+</body>
+</html>
